@@ -4,7 +4,7 @@ from sqlalchemy.orm import sessionmaker, DeclarativeBase
 
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
-    "postgresql+psycopg2://postgres:postgres@localhost:5432/paylink"
+    "postgresql+psycopg2://paylink:paylink_secret@localhost:5432/paylink_db",
 )
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
