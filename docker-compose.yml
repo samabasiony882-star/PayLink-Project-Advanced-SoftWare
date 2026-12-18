@@ -12,7 +12,23 @@ services:
       test: ["CMD-SHELL", "pg_isready -U paylink -d paylink_db"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
+
+  # Message broker for the event bus (Redis Streams).
+  # AOF persistence keeps undelivered events across broker restarts.
+  redis:
+    image: redis:7-alpine
+    container_name: paylink_redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   api:
     build: .
@@ -21,11 +37,25 @@ services:
       - "8000:8000"
     environment:
       DATABASE_URL: postgresql://paylink:paylink_secret@db:5432/paylink_db
+      REDIS_URL: redis://redis:6379/0
+      EVENT_STREAM: paylink.events
+      EVENT_CONSUMER_GROUP: paylink-workers
+      SETTLEMENT_DIR: /app/data/settlement
+      REPORT_DIR: /app/data/reports
+      ELECTROCO_URL: http://electroco:8001
+      AQUACO_URL: http://aquaco:8002
+      TOPUPNET_URL: http://topupnet:8003
+      TOPUPNET_CALLBACK_URL: http://api:8000/api/v1/callbacks/topupnet
+    volumes:
+      # Drop the nightly settlement file into ./data/settlement on the host.
+      - ./data/settlement:/app/data/settlement
+      - ./data/reports:/app/data/reports
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
 
-    ################################################
   electroco:
     build: .
     container_name: electroco_mock
@@ -47,8 +77,5 @@ services:
     ports:
       - "8003:8003"
 
-
-      ELECTROCO_URL: http://electroco:8001
-      AQUACO_URL: http://aquaco:8002
-      TOPUPNET_URL: http://topupnet:8003
-      TOPUPNET_CALLBACK_URL: http://api:8000/api/v1/callbacks/topupnet
+volumes:
+  redis_data:
