@@ -24,3 +24,31 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+    ################################################
+  electroco:
+    build: .
+    container_name: electroco_mock
+    command: uvicorn mock_servers.electroco:app --host 0.0.0.0 --port 8001
+    ports:
+      - "8001:8001"
+
+  aquaco:
+    build: .
+    container_name: aquaco_mock
+    command: uvicorn mock_servers.aquaco:app --host 0.0.0.0 --port 8002
+    ports:
+      - "8002:8002"
+
+  topupnet:
+    build: .
+    container_name: topupnet_mock
+    command: uvicorn mock_servers.topupnet:app --host 0.0.0.0 --port 8003
+    ports:
+      - "8003:8003"
+
+
+      ELECTROCO_URL: http://electroco:8001
+      AQUACO_URL: http://aquaco:8002
+      TOPUPNET_URL: http://topupnet:8003
+      TOPUPNET_CALLBACK_URL: http://api:8000/api/v1/callbacks/topupnet
