@@ -55,7 +55,9 @@ class UnknownState(PaymentState):
 class CompletedState(PaymentState):
 
     def can_transition_to(self, new_state):
-        return False
+        return new_state in {
+            PaymentStatus.REFUNDED,
+        }
 
 
 class FailedState(PaymentState):
@@ -65,6 +67,12 @@ class FailedState(PaymentState):
 
 
 class RejectedState(PaymentState):
+
+    def can_transition_to(self, new_state):
+        return False
+
+
+class RefundedState(PaymentState):
 
     def can_transition_to(self, new_state):
         return False
@@ -80,6 +88,7 @@ class PaymentStateMachine:
         PaymentStatus.COMPLETED: CompletedState(),
         PaymentStatus.FAILED: FailedState(),
         PaymentStatus.REJECTED: RejectedState(),
+        PaymentStatus.REFUNDED: RefundedState(),
     }
 
     def __init__(self, initial_state):

@@ -163,17 +163,25 @@ class PaymentService:
             return payment
         self._record_attempt(payment, {"bill_reference": data.bill_reference,
                               "amount": str(data.amount)}, response.model_dump(), response.status)
-        if response.status == "SUCCESS":
+        status = str(response.status or "").strip().upper()
+        if status == "SUCCESS":
             self._transition(payment, PaymentStatus.SENT_TO_BILLER, response.message)
             self.db.commit()
             self._complete(payment, response.biller_transaction_id)
-        elif response.status == "FAILED":
+        elif status == "FAILED":
             self._transition(payment, PaymentStatus.FAILED, response.message)
             payment.failure_reason = response.message
             self.db.commit()
             finish_hold(self.db, payment.hold_id, capture=False)
         else:
-            self._transition(payment, PaymentStatus.SENT_TO_BILLER, "Biller accepted; awaiting final result")
+            # Non-final response (PENDING or anything unrecognized): keep the biller's
+            # transaction id so the callback/reconciliation can match it later.
+            payment.biller_transaction_id = getattr(response, "biller_transaction_id", None) or payment.biller_transaction_id
+            if status == "PENDING":
+                self._transition(payment, PaymentStatus.SENT_TO_BILLER, "Biller accepted; awaiting final result")
+            else:
+                self._transition(payment, PaymentStatus.UNKNOWN,
+                                 f"Unrecognized biller status '{response.status}'; awaiting reconciliation")
             self.db.commit()
         self.db.refresh(payment)
         return payment
@@ -247,14 +255,20 @@ class PaymentService:
         ledger = []
         if hold:
             wallet = self.db.get(Wallet, hold.wallet_id)
-            ledger = self.db.scalars(select(LedgerEntry).where(LedgerEntry.wallet_id == wallet.id,
-                LedgerEntry.description.contains(str(hold.id)))).all()
+            if wallet:
+                ledger = self.db.scalars(select(LedgerEntry).where(LedgerEntry.wallet_id == wallet.id,
+                    LedgerEntry.description.contains(str(hold.id)))).all()
         attempts = self.db.scalars(select(BillerAttempt).where(BillerAttempt.payment_id == payment.id)).all()
         return payment, transitions, ledger, attempts
 
     def daily_totals(self, day):
-        start = datetime.combine(day, datetime.min.time(), EGYPT_TZ)
-        end = start + timedelta(days=1)
+        if isinstance(day, datetime):
+            day = (day.astimezone(EGYPT_TZ) if day.tzinfo else day.replace(tzinfo=EGYPT_TZ)).date()
+        # Cairo-local day boundaries (wall-clock +1 day is DST-safe), converted to UTC
+        # because Payment.created_at is stored in UTC.
+        start_local = datetime.combine(day, datetime.min.time(), EGYPT_TZ)
+        start = start_local.astimezone(timezone.utc)
+        end = (start_local + timedelta(days=1)).astimezone(timezone.utc)
         rows = self.db.execute(select(Payment.biller_code, Payment.state,
             func.count(Payment.id), func.coalesce(func.sum(Payment.amount), 0),
             func.coalesce(func.sum(Payment.fee), 0)).where(

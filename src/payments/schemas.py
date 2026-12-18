@@ -13,6 +13,7 @@ class PaymentStatus(str, Enum):
     REJECTED = "Rejected"
     FAILED = "Failed"
     UNKNOWN = "Unknown"
+    REFUNDED = "Refunded"
 
 
 # Request sent by the customer to create a payment
