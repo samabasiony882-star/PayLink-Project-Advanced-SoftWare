@@ -12,7 +12,8 @@ if str(BASE_DIR) not in sys.path:
 
 from src.database import DATABASE_URL, Base  # noqa: E402
 import src.wallet.models  # noqa: F401, E402
-
+import src.payments.models  # noqa: F401, E402
+import src.fees.models  # noqa: F401, E402
 config = context.config
 
 db_url = os.getenv("DATABASE_URL") or DATABASE_URL
