@@ -60,13 +60,15 @@ class PaymentService:
         return self.fees.calculate_fee(data.service_category, data.amount, promotion, now).quantize(CENT)
 
     def _validate_limits_and_velocity(self, user: User, amount: Decimal, now: datetime):
-        if user.blocked_until:
-            blocked_until = user.blocked_until
+        # User may not define blocked_until (e.g. current wallet model), so read it safely.
+        blocked_until = getattr(user, "blocked_until", None)
+        if blocked_until:
             if blocked_until.tzinfo is None:
                 blocked_until = blocked_until.replace(tzinfo=timezone.utc)
             if now < blocked_until:
                 raise PaymentError("Account is temporarily blocked by the payment velocity rule")
-            user.blocked_until = None
+            if hasattr(user, "blocked_until"):
+                user.blocked_until = None
             user.is_frozen = False
             wallet = self.db.scalar(select(Wallet).where(Wallet.user_id == user.id).with_for_update())
             if wallet: wallet.is_frozen = False
@@ -89,7 +91,8 @@ class PaymentService:
             Payment.created_at <= now)) or 0
         if attempts > 5:
             user.is_frozen = True
-            user.blocked_until = now + timedelta(minutes=10)
+            if hasattr(user, "blocked_until"):
+                user.blocked_until = now + timedelta(minutes=10)
             wallet = self.db.scalar(select(Wallet).where(Wallet.user_id == user.id).with_for_update())
             if wallet:
                 wallet.is_frozen = True
